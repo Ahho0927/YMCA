@@ -138,6 +138,8 @@ source <(./ymca completion zsh)
 
 Run `ymca completion --help` for Bash, zsh, fish and PowerShell setup instructions. Persisting completion in a shell profile is optional and is not performed by the CLI.
 
+`auth login` prints `Successfully logged in as USERNAME` after the session is saved, highlighted in green on a color-capable terminal. It always prints this confirmation, including with `--json`; use `auth status --json` or `profile show --json` to inspect authentication/account data. Redirected output is plain text; `NO_COLOR` disables the highlight.
+
 JSON fields use English names, LMS titles and body text remain unchanged, and dates include Japan's UTC+09:00 offset. Only result data goes to stdout; errors and warnings go to stderr. Exit statuses: `0` success (including downloads with skipped-item warnings), `1` request/parsing/setup/service failure, `2` invalid usage, `3` login required. Downloads preserve existing files with numeric suffixes, use temporary files and reject HTML login/error responses. An interrupted or incomplete file is removed. Individual download failures preserve successful files and become warnings; fatal errors such as expired authentication retain their nonzero exit status and `error` result records.
 
 ## Session maintenance

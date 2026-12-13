@@ -154,11 +154,10 @@ func (a *App) authCommands(root *cobra.Command) {
 		if e != nil {
 			return e
 		}
-		var d *lms.Dashboard
 		e = a.store.WithLock(cmd.Context(), func(s *state.State) error {
 			c := a.client(cmd.Context(), nil)
 			var err error
-			d, err = c.Login(username, password, func() (string, error) { return a.secret("YNU email 2FA code: ") })
+			_, err = c.Login(username, password, func() (string, error) { return a.secret("YNU email 2FA code: ") })
 			password = ""
 			if err != nil {
 				return err
@@ -175,7 +174,7 @@ func (a *App) authCommands(root *cobra.Command) {
 		if e != nil {
 			return e
 		}
-		return a.print(map[string]any{"authenticated": true, "account": d.Account})
+		return a.loginSuccess(username)
 	}}
 	auth.AddCommand(login)
 	auth.AddCommand(&cobra.Command{Use: "status", Short: "Verify the saved session with LMS", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
@@ -195,6 +194,16 @@ func (a *App) authCommands(root *cobra.Command) {
 		return a.print(map[string]any{"authenticated": false, "keepalive_enabled": false})
 	}})
 }
+
+func (a *App) loginSuccess(username string) error {
+	message := "Successfully logged in as " + safeText(username)
+	if out, ok := a.out.(interface{ Fd() uintptr }); ok && term.IsTerminal(int(out.Fd())) && os.Getenv("NO_COLOR") == "" && os.Getenv("TERM") != "dumb" {
+		message = "\x1b[32m" + message + "\x1b[0m"
+	}
+	_, err := fmt.Fprintln(a.out, message)
+	return err
+}
+
 func (a *App) secret(label string) (string, error) {
 	fmt.Fprint(a.err, label)
 	b, err := term.ReadPassword(int(os.Stdin.Fd()))

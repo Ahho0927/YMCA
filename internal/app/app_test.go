@@ -65,3 +65,14 @@ func TestZshCompletionDoesNotAccessLMS(t *testing.T) {
 		t.Fatal("completion script was not generated")
 	}
 }
+
+func TestLoginSuccessIsReadableEvenWithJSONFlag(t *testing.T) {
+	var out bytes.Buffer
+	a := App{out: &out, json: true}
+	if err := a.loginSuccess("example-user"); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "Successfully logged in as example-user\n" {
+		t.Fatal("login result should be plain text without JSON or terminal escapes", out.String())
+	}
+}
