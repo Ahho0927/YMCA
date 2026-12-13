@@ -15,7 +15,7 @@ import (
 func (a *App) resourceCommands(root *cobra.Command) {
 	courses := &cobra.Command{
 		Use: "courses <course> <command>", Short: "Read one course by ID/code, or all current courses with quoted '*'",
-		Long:               "List courses with 'ymca courses list'. Use 'ymca courses <KOG-ID|lecture-code> materials list', 'reports list', 'show' or 'syllabus'. Quote '*' to select all current courses or resource IDs; partial glob patterns are not supported.",
+		Long:               "List courses with 'ymca courses list'. Use 'ymca courses <KOG-ID|lecture-code> materials list', 'reports list', 'questionnaires list', 'tests list', 'show', 'syllabus' or 'attendance'. Quote '*' to select all current courses or resource IDs for reads and downloads; partial glob patterns are not supported.",
 		DisableFlagParsing: true,
 		RunE:               a.routeCourses,
 		ValidArgsFunction:  a.completeCourses,
@@ -68,7 +68,7 @@ func (a *App) routeCourses(cmd *cobra.Command, args []string) error {
 	if len(rest) > 0 && rest[0] != "list" {
 		selector = rest[0]
 		if selector != "*" && !lms.ValidCourseSelector(selector) {
-			return usageError{errors.New("use 'ymca courses list' or 'ymca courses <KOG-ID|7-character-code|*> <show|materials|reports|syllabus>'; the course comes before the command; quote '*' for all current courses (no partial glob patterns)")}
+			return usageError{errors.New("use 'ymca courses list' or 'ymca courses <KOG-ID|7-character-code|*> <show|materials|reports|questionnaires|tests|syllabus|attendance>'; the course comes before the command; quote '*' for all current courses (no partial glob patterns)")}
 		}
 	}
 	inner := a.courseTree(selector)
@@ -116,7 +116,7 @@ func (a *App) courseTree(selector string) *cobra.Command {
 		}
 		return a.print(result)
 	}})
-	scope := &cobra.Command{Use: selector, Short: "Course information, materials, reports and syllabus", Args: cobra.NoArgs, RunE: showGroupHelp}
+	scope := &cobra.Command{Use: selector, Short: "Course information, materials, reports, questionnaires, tests and syllabus", Args: cobra.NoArgs, RunE: showGroupHelp}
 	courses.AddCommand(scope)
 	scope.AddCommand(a.attendanceCommand(selector))
 	run := func(fn courseQueryFunc) func(*cobra.Command, []string) error {
@@ -187,6 +187,38 @@ func (a *App) courseTree(selector string) *cobra.Command {
 		}
 		return c.Assignment(cmd.Parent().Name(), id)
 	})})
+	for _, kind := range []struct{ name, code string }{
+		{"questionnaire", lms.QuestionnaireCode}, {"test", lms.TestCode},
+	} {
+		group := &cobra.Command{Use: kind.name + "s", Short: "Read " + kind.name + " information without starting or submitting", ValidArgsFunction: allIDCompletion, Args: cobra.NoArgs, RunE: showGroupHelp}
+		scope.AddCommand(group)
+		group.AddCommand(&cobra.Command{Use: "list", Short: "List " + kind.name + "s with status and availability from the course", Args: cobra.NoArgs, RunE: run(func(c *lms.Client, id string, _ *cobra.Command, _ []string) (any, error) {
+			items, _, err := c.Activities(id, kind.code)
+			return items, err
+		})})
+		target := &cobra.Command{Use: "<" + kind.name + "-id>", Short: "Choose a " + kind.name, Args: cobra.NoArgs, RunE: showGroupHelp}
+		group.AddCommand(target)
+		target.AddCommand(&cobra.Command{Use: "show", Short: "Read the " + kind.name + " overview and instructions", Args: cobra.NoArgs, RunE: run(func(c *lms.Client, id string, cmd *cobra.Command, _ []string) (any, error) {
+			items, page, err := c.Activities(id, kind.code)
+			if err != nil {
+				return nil, err
+			}
+			selected := cmd.Parent().Name()
+			ids := []string{}
+			byID := map[string]lms.Activity{}
+			for _, item := range items {
+				if selected == item.ID {
+					return c.ReadActivity(page, item)
+				}
+				ids = append(ids, item.ID)
+				byID[item.ID] = item
+			}
+			if selected != "*" {
+				return nil, fmt.Errorf("%s %s: %w", kind.name, selected, lms.ErrNotFound)
+			}
+			return collectQueries(cmd.Context(), ids, false, func(key string) (any, error) { return c.ReadActivity(page, byID[key]) })
+		})})
+	}
 	var setCompletion func(*cobra.Command)
 	setCompletion = func(cmd *cobra.Command) {
 		if cmd.ValidArgsFunction == nil {

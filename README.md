@@ -45,6 +45,10 @@ ymca notices list
 ymca notices NOTICE_ID show
 ymca courses COURSE reports list
 ymca courses COURSE reports REPORT_ID show
+ymca courses COURSE questionnaires list
+ymca courses COURSE questionnaires QUESTIONNAIRE_ID show
+ymca courses COURSE tests list
+ymca courses COURSE tests TEST_ID show
 ymca courses COURSE materials list
 ymca courses COURSE materials MATERIAL_ID show
 ymca courses COURSE materials MATERIAL_ID download '*' --output ./downloads
@@ -54,9 +58,19 @@ ymca courses COURSE materials '*' download --output ./downloads
 ymca courses '*' materials '*' download '*' --output ./downloads
 ```
 
-Replace `COURSE` with an internal `KOG...` ID or a seven-character lecture code such as `801105Z`. The grammar is `courses COURSE RESOURCE [ID] ACTION`: `materials` and `reports` always use plural names. Individual item IDs come before `show` or `download`; collections use `list` or `download --all`. Notices follow the same rule: `notices NOTICE_ID show`.
+Replace `COURSE` with an internal `KOG...` ID or a seven-character lecture code such as `801105Z`. The grammar is `courses COURSE RESOURCE [ID] ACTION`: `materials`, `reports`, `questionnaires` and `tests` always use plural names. Individual item IDs come before `show` or `download`; collections use `list` or `download --all`. Notices follow the same rule: `notices NOTICE_ID show`.
 
-Course details show the lecture code, academic year, lesson descriptions, attendance labels and counts of materials/reports/other items. JSON preserves the existing full course-detail structure, including typed item rows. Reports and tests remain distinct; the CLI never starts or submits a test. Empty courses with the LMS's explicit “no registered lessons” message return an empty lesson list. CoursePower's AJAX content is loaded using the forms and `loadBlock` actions found on the page.
+Course details show the lecture code, academic year, lesson descriptions, attendance labels and counts of materials, reports, questionnaires, tests and other items. JSON preserves the existing full course-detail structure, including typed item rows. Reports and tests remain distinct; the CLI never starts or submits a test. Empty courses with the LMS's explicit “no registered lessons” message return an empty lesson list. CoursePower's AJAX content is loaded using the forms and `loadBlock` actions found on the page.
+
+Use `questionnaires list` (アンケート, ANK IDs) and `tests list` (テスト, TES IDs) to read lesson names, titles, status and availability from the course page. The list leaves `deadline` null because the publication limit (`available_until`) can differ from the response deadline. Use `show` to fetch the item's overview. It reads recognized instructions, periods, deadlines, time limits and attempt counts when present. It does not follow start or answer controls, submit responses, or retrieve questions behind a start button. Overview parsing has been tested with synthetic HTML only.
+
+Register password attendance from an interactive terminal when the LMS is accepting attendance for the course:
+
+```sh
+ymca courses COURSE attendance
+```
+
+Use the course ID or lecture code. Enter the password provided for the lesson at the hidden prompt. The CLI sends one registration request after you enter the password. If the LMS opens a lesson selector because multiple lessons are accepting attendance, select the lesson in your browser. If the CLI cannot confirm the registration result, check the LMS before submitting again.
 
 Notices include category, sender, publication time, expiry and unread state. Lists follow the LMS's JavaScript pagination; details isolate the notice body from navigation controls and expose attachment metadata. The global notice view does not expose a course-ID filter, so course-scoped notice lists are not supported.
 
@@ -80,7 +94,7 @@ Without `--output`, downloads are saved in the OS Downloads directory: `~/Downlo
 
 Course and lesson bulk downloads use course-name/lesson subdirectories. Downloads of one SRY group in one course place files directly in `--output`, including with `download '*'`. When either the course or material selector is `'*'`, files are grouped under course-name/lesson subdirectories to keep courses separate. Duplicate or sanitized-equivalent course names receive numeric suffixes, such as `日本語` and `日本語 (1)`. Names are assigned from the whole current dashboard in course-ID order, so selecting one course by ID/code uses the same folder as selecting all courses. Existing folders are reused and existing files are preserved. File IDs, detail IDs and hidden fields come from the actual page's download handlers.
 
-Unavailable materials/files and text-only materials without attachments are skipped with a `Warning:` on stderr containing the course/material/file IDs and reason. Remaining downloads continue, and these skips alone return exit status `0`, even if nothing could be saved. JSON records use `warning` for skipped items and `path` for saved files. A course that cannot be read during an all-course download is also skipped with a warning. Invalid selectors, unknown explicit IDs, a missing/ambiguous lesson, initial session/course-list access failure, cancellation and expired authentication still report errors; authentication expiry stops further requests and returns `3`.
+Unavailable materials/files and text-only materials without attachments are skipped with a `Warning:` on stderr containing the course/material/file IDs and reason. Remaining downloads continue, and these skips alone return exit status `0`, even if nothing could be saved. JSON records use `error` for skipped items and `path` for saved files. A course that cannot be read during an all-course download is also skipped with a warning. Invalid selectors, unknown explicit IDs, a missing/ambiguous lesson, initial session/course-list access failure, cancellation and expired authentication still report errors; authentication expiry stops further requests and returns `3`.
 
 Download filenames decode URL-encoded Japanese names and standard `filename*` headers. Long names are shortened on UTF-8 character boundaries while preserving the extension and leaving room for duplicate-name suffixes. If the response has no filename, the attachment name shown by LMS is used before falling back to the download URL.
 
@@ -99,12 +113,14 @@ ymca courses COURSE materials '*' show
 ymca courses COURSE reports '*' show
 ymca courses '*' reports list
 ymca courses '*' reports '*' show
+ymca courses '*' questionnaires list --json
+ymca courses COURSE tests '*' show --json
 ymca notices '*' show
 ```
 
 A course `'*'` means the distinct courses in the LMS's currently selected academic year/terms. It does not change the LMS selection or search every historical year. Material/report/notice `'*'` reads every matching detail; report detail queries include instructions, while `reports list` remains a summary. Explicit wildcard detail queries can make many requests. No submissions or test attempts are performed.
 
-Single-ID JSON keeps its existing object shape. Wildcard queries return a flat array; an empty selection is `[]`. A concrete child ID below a course wildcard matches courses that contain that ID. Successful query items survive partial failures, with errors on stderr and a nonzero exit status. Downloads keep per-file success/warning records; all-course downloads also include `course_id` in each record. A missing explicit download target is an error when all required lists were read successfully. Authentication expiry stops subsequent requests and returns exit code 3. Duplicate course or material IDs are processed once.
+Single-ID JSON keeps its existing object shape. Successful wildcard queries return a flat array. An empty selection is `[]`. A concrete child ID below a course wildcard matches courses that contain that ID. Successful query items survive partial failures, with errors on stderr and a nonzero exit status. Downloads keep per-file success/warning records; all-course downloads also include `course_id` in each record. A missing explicit download target is an error when all required lists were read successfully. Authentication expiry stops subsequent requests and returns exit code 3. Duplicate course or material IDs are processed once.
 
 ## Course codes and cached lookup
 
@@ -138,9 +154,9 @@ source <(./ymca completion zsh)
 
 Run `ymca completion --help` for Bash, zsh, fish and PowerShell setup instructions. Persisting completion in a shell profile is optional and is not performed by the CLI.
 
-`auth login` prints `Successfully logged in as USERNAME` after the session is saved, highlighted in green on a color-capable terminal. It always prints this confirmation, including with `--json`; use `auth status --json` or `profile show --json` to inspect authentication/account data. Redirected output is plain text; `NO_COLOR` disables the highlight.
+JSON fields use English names, LMS titles and body text remain unchanged, and dates include Japan's UTC+09:00 offset. Errors and warnings appear on stderr. With `--json`, a command failure also writes a JSON object with an `error` message to stdout. If it produced partial data, the object includes that data under `results`. Download skips appear as `error` fields on the affected items. Exit statuses: `0` success (including downloads with skipped-item warnings), `1` request/parsing/setup/service failure, `2` invalid usage, `3` login required. Downloads preserve existing files with numeric suffixes, use temporary files and reject HTML login/error responses. An interrupted or incomplete file is removed. Individual download failures preserve successful files and become warnings; fatal errors such as expired authentication retain their nonzero exit status and `error` result records.
 
-JSON fields use English names, LMS titles and body text remain unchanged, and dates include Japan's UTC+09:00 offset. Only result data goes to stdout; errors and warnings go to stderr. Exit statuses: `0` success (including downloads with skipped-item warnings), `1` request/parsing/setup/service failure, `2` invalid usage, `3` login required. Downloads preserve existing files with numeric suffixes, use temporary files and reject HTML login/error responses. An interrupted or incomplete file is removed. Individual download failures preserve successful files and become warnings; fatal errors such as expired authentication retain their nonzero exit status and `error` result records.
+`auth login` prints `Successfully logged in as USERNAME` after the session is saved, highlighted in green on a color-capable terminal. It always prints this confirmation, including with `--json`; use `auth status --json` or `profile show --json` to inspect authentication/account data. Redirected output is plain text; `NO_COLOR` disables the highlight.
 
 ## Session maintenance
 
@@ -176,7 +192,7 @@ Directories/files use restrictive permissions (current-user ACLs on Windows). A 
 
 Captures contain authenticated HTML and personal data. The original `dashboard.html`, `private/`, session files and build artifacts are excluded from Git. Never publish original captures, cookies, SID values, SAML payloads or credentials. Only opt-in captures are written; normal commands do not save HTML. Captures include AJAX fragments and use unique timestamped filenames so earlier captures are preserved. Capture occurs before parsing so unsupported pages can still be inspected locally. Fixtures committed under `internal/lms/testdata` contain synthetic identities and tokens.
 
-The implementation does not guess undocumented report/material endpoints, change LMS language preferences, submit work, mark attendance, answer tests/surveys, or automatically fetch every course when reading a profile, topics or course list. Reading a detail page may have the same LMS read-history side effects as opening it in the browser.
+The implementation does not guess undocumented report/material endpoints, change LMS language preferences, submit coursework, answer tests/surveys, or automatically fetch every course when reading a profile, topics or course list. Reading a detail page may have the same LMS read-history side effects as opening it in the browser.
 
 ## Verification and local releases
 

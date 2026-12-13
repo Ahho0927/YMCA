@@ -57,8 +57,8 @@ func bindResourceScope(tree *cobra.Command, args []string) error {
 		index, placeholder = 1, "<notice-id>"
 	case len(pos) >= 4 && pos[0] == "courses" && pos[2] == "materials":
 		index, placeholder = 3, "<material-id>"
-	case len(pos) >= 4 && pos[0] == "courses" && pos[2] == "reports":
-		index, placeholder = 3, "<report-id>"
+	case len(pos) >= 4 && pos[0] == "courses" && (pos[2] == "reports" || pos[2] == "questionnaires" || pos[2] == "tests"):
+		index, placeholder = 3, "<"+strings.TrimSuffix(pos[2], "s")+"-id>"
 	default:
 		return nil
 	}

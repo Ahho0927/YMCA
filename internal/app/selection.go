@@ -104,6 +104,14 @@ func appendQueryResults(out []any, value any) []any {
 		if v != nil {
 			out = append(out, v)
 		}
+	case *lms.Activity:
+		if v != nil {
+			out = append(out, v)
+		}
+	case []lms.Activity:
+		for _, item := range v {
+			out = append(out, item)
+		}
 	case *lms.Assignment:
 		if v != nil {
 			out = append(out, v)

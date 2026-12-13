@@ -22,6 +22,8 @@
 | 강의 상세의 표시 탭 | 수업별·교재별·상태별 표시 | 화면별 명령을 모두 복제하기보다는 같은 데이터를 다른 기준으로 조회할 수 있게 한다. |
 | 교재 행 | 자료·레포트·시험 등 종류, 교재 ID, 제목, 공개 기한, 상태 | 파서에서는 종류를 구분한다. 통합 교재 목록 명령은 제공하지 않는다. 공개 기한과 제출 마감은 별도 정보다. |
 | 자료 상세 | 교재 안에 첨부파일·설명이 존재하고 파일 ID가 별도로 있다. | ‘자료 교재 하나’와 ‘파일 하나’는 다른 다운로드 단위다. |
+| 설문 목록·상세 | `ymca courses <course> questionnaires list` · `questionnaires <id> show` | ANK, 유형 04 |
+| 시험 목록·상세 | `ymca courses <course> tests list` · `tests <id> show` | TES, 유형 03 |
 | 레포트 상세 | 제출 기간, 제출 상태, 과제문, 답안·제출용 폼 | 조회할 때는 과제 정보만 읽는다. 답안·제출 동작은 이번 범위에 추가하지 않는다. |
 | 공지 목록·상세 | 공통 공지함, 분류·발신자·일시·미독 여부, 관련 강의명, 본문·첨부파일 | 공지는 독립된 대상이다. 목록은 AJAX와 페이지 이동을 처리해야 한다. |
 | 실라버스 | 대시보드에는 없는 7자리 코드를 강의 상세에서 얻어 공개 사이트를 조회 | 강의 ID로 조회할 수 있게 유지하되, 내부 ID와 강의코드를 구분한다. |
@@ -96,6 +98,8 @@
 | 회차 전체 자료 | `ymca courses <course> materials '*' download --lesson <name>` | 지정 회차의 모든 SRY 자료 묶음 다운로드 |
 | 강의 전체 자료 | `ymca courses <course> materials '*' download` | 해당 강의의 자료를 강의·회차별 폴더로 다운로드 |
 | 레포트 목록 | `ymca courses <course> reports list` | 실제 제출 마감·제출 상태 조회 |
+| 설문 목록·상세 | `ymca courses <course> questionnaires list` · `questionnaires <id> show` | ANK, 유형 04 |
+| 시험 목록·상세 | `ymca courses <course> tests list` · `tests <id> show` | TES, 유형 03 |
 | 레포트 상세 | `ymca courses <course> reports <report> show` | 과제문·제출 기간·제출 상태 조회 |
 | 실라버스 | `ymca courses <course> syllabus` | 현재 `--url-only`, `--year` 유지 |
 | 공지 | `ymca notices list`, `ymca notices <notice> show` | 독립된 공지함. 지원되지 않는 `--course` 제거 |
@@ -104,6 +108,8 @@
 | 셸 지원 | `ymca completion <shell>`, `ymca help` | 유지 |
 
 독립된 `courses download`, 단수형 `material`·`report`, 통합 `items` 명령은 새 체계에 두지 않는다. 개별 자료 다운로드는 `materials <id> download`, 강의·회차 전체 다운로드는 `materials download --all`로 구분한다. 공지 첨부파일 다운로드는 자료와 다른 대상으로서 이번 구현에서 보류했다. Topics 요약은 `topics list`로 분리했다. `dashboard`는 제거 안내만 반환한다.
+
+설문과 시험은 강의 화면에서 목록을 읽고 `show`에서만 안내 화면을 조회한다. 공개 기한과 응시·응답 마감을 구분한다. 응시 시작, 답변 입력, 제출은 지원하지 않는다.
 
 `materials list`는 강의 화면을 기반으로 표시한다. `reports list`는 실제 레포트 상세를 추가로 읽어 제출 마감까지 보여준다. 공개 기한을 제출 마감으로 해석하지 않으며 추가 요청 비용을 도움말에 명시한다. 회차는 별도 `items` 없이 자료·레포트 목록의 구분과 자료의 `--lesson` 필터로 활용한다.
 

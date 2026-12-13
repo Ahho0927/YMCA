@@ -80,6 +80,16 @@ func appLMS(t *testing.T) (string, *[]string) {
 			switch r.Form.Get("kyozaiId") {
 			case "SRY-example":
 				body = material
+			case "TES-example":
+				if r.Form.Get("kyozaiSyCdHidden") != "03" {
+					t.Fatal("wrong test code")
+				}
+				body = appFixture(t, "test")
+			case "ANK-example":
+				if r.Form.Get("kyozaiSyCdHidden") != "04" {
+					t.Fatal("wrong questionnaire code")
+				}
+				body = appFixture(t, "questionnaire")
 			case "RPT-example":
 				body = report
 			default:

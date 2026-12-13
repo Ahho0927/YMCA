@@ -465,7 +465,9 @@ func (a *App) human(v any) error {
 			if lesson.Description != "" {
 				a.line("%s", lesson.Description)
 			}
-			a.line("  Materials: %d · Reports: %d · Other: %d", countItems(lesson, "01"), countItems(lesson, "02"), len(lesson.Items)-countItems(lesson, "01")-countItems(lesson, "02"))
+			materials, reports := countItems(lesson, "01"), countItems(lesson, "02")
+			questionnaires, tests := countItems(lesson, lms.QuestionnaireCode), countItems(lesson, lms.TestCode)
+			a.line("  Materials: %d · Reports: %d · Questionnaires: %d · Tests: %d · Other: %d", materials, reports, questionnaires, tests, len(lesson.Items)-materials-reports-questionnaires-tests)
 		}
 	case *lms.Syllabus:
 		a.line("%s · %s · %s\n%s", d.Title, d.Code, d.Year, d.URL)
@@ -478,6 +480,25 @@ func (a *App) human(v any) error {
 	case []lms.Material:
 		for _, m := range d {
 			a.line("%s  %s\n  %s · %s", m.ID, m.Title, m.Section, m.Status)
+		}
+	case []lms.Activity:
+		for _, item := range d {
+			a.human(item)
+		}
+	case lms.Activity:
+		return a.human(&d)
+	case *lms.Activity:
+		a.line("%s [%s]\n  %s · %s · Status: %s", d.Title, d.ID, d.CourseID, d.Section, d.Status)
+		for _, field := range []struct{ label, value string }{{"Availability", d.Availability}, {"Period", d.Period}, {"Time limit", d.TimeLimit}, {"Attempts", d.Attempts}} {
+			if field.value != "" {
+				a.line("  %s: %s", field.label, field.value)
+			}
+		}
+		if d.Deadline != nil {
+			a.line("  Due: %s", d.Deadline.Format("2006-01-02 15:04 MST"))
+		}
+		if d.Content != "" {
+			a.line("\n%s", d.Content)
 		}
 	case *lms.Assignment:
 		deadline := "unknown"
