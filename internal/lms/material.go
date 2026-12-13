@@ -12,9 +12,55 @@ import (
 )
 
 type MaterialDetail struct {
-	Material Material   `json:"material"`
-	Content  string     `json:"content"`
-	Files    []Material `json:"files"`
+	Material Material       `json:"material"`
+	Content  string         `json:"content"`
+	Files    []Material     `json:"files"`
+	Links    []MaterialLink `json:"links,omitempty"`
+}
+
+type MaterialLink struct {
+	Label string `json:"label,omitempty"`
+	URL   string `json:"url"`
+}
+
+var popupURL = regexp.MustCompile(`^\s*(?:return\s+)?openWindow\(\s*('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")\s*[,)]`)
+
+func materialWebLinks(n *html.Node, pageURL string) []MaterialLink {
+	base := mustURL(pageURL)
+	var links []MaterialLink
+	seen := map[string]bool{}
+	for _, a := range nodes(n, func(n *html.Node) bool { return n.Data == "a" }) {
+		raw := strings.TrimSpace(attr(a, "href"))
+		if match := popupURL.FindStringSubmatch(attr(a, "onclick")); match != nil {
+			if target, err := decodeJSLiteral(match[1]); err == nil {
+				raw = target
+			}
+		}
+		if raw == "" || hasAttr(a, "download") {
+			continue
+		}
+		u, err := url.Parse(raw)
+		if err != nil {
+			continue
+		}
+		u = base.ResolveReference(u)
+		if sameOrigin(u, base) && strings.SplitN(u.Path, ";", 2)[0] == "/lms/srcsSrcl/downloadUrl" {
+			// The LMS wraps an external URL in its own session-bound popup URL.
+			u, err = url.Parse(u.Query().Get("fileurl"))
+			if err != nil {
+				continue
+			}
+		}
+		if (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil || sameOrigin(u, base) {
+			continue
+		}
+		address := u.String()
+		if !seen[address] {
+			links = append(links, MaterialLink{Label: text(a), URL: address})
+			seen[address] = true
+		}
+	}
+	return links
 }
 
 func MaterialFolder(m Material) string {
@@ -74,15 +120,17 @@ func (c *Client) materialDetail(m Material) (*MaterialDetail, error) {
 	if err != nil {
 		return nil, err
 	}
-	n := contentNode(document(p.Body))
+	doc := document(p.Body)
+	n := contentNode(doc)
 	if n == nil {
 		return nil, ErrStructure
 	}
+	links := materialWebLinks(n, p.URL)
 	files, err := materialLinks(p, m.CourseID)
 	if err != nil {
 		// A materials page may contain only text. It is recognized by its material
 		// ID in a rendered form; unknown layouts still fail rather than look empty.
-		recognized := byID(document(p.Body), "srcl_form") != nil || first(document(p.Body), func(n *html.Node) bool {
+		recognized := byID(doc, "srcl_form") != nil || first(doc, func(n *html.Node) bool {
 			return n.Data == "input" && attr(n, "name") == "kyozaiId" && attr(n, "value") == m.ID
 		}) != nil
 		if !recognized {
@@ -93,10 +141,10 @@ func (c *Client) materialDetail(m Material) (*MaterialDetail, error) {
 	for i := range files {
 		files[i].Section = m.Section
 	}
-	if table := byClass(document(p.Body), "courseTable3"); table != nil {
+	if table := byClass(doc, "courseTable3"); table != nil {
 		n = table
 	}
-	return &MaterialDetail{Material: m, Content: paragraphText(n), Files: files}, nil
+	return &MaterialDetail{Material: m, Content: paragraphText(n), Files: files, Links: links}, nil
 }
 func (c *Client) Material(id, course string) (*MaterialDetail, error) {
 	materials, err := c.Materials(course)

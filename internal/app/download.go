@@ -92,7 +92,7 @@ func selectDownload(cmd *cobra.Command, args []string, hasMaterial bool) (downlo
 	if err != nil {
 		return selection, err
 	}
-	if selection.output == "" || (!hasMaterial && !all) || (selection.lesson != "" && hasMaterial && selection.material != "*") {
+	if (cmd.Flags().Changed("output") && selection.output == "") || (!hasMaterial && !all) || (selection.lesson != "" && hasMaterial && selection.material != "*") {
 		return selection, usageError{errors.New("use 'materials <material-id|*> download [file-id|*]' or 'materials download --all [--lesson <name>]'; --output must not be empty")}
 	}
 	if cmd.Flags().Changed("file") {
@@ -121,7 +121,7 @@ func (a *App) downloadCommand(selector string, hasMaterial bool) *cobra.Command 
 		cmd.Short = "Download one attachment or all files in this SRY group; quote '*'"
 	}
 	cmd.Long = "Download attachments to --output. Bulk scopes use course-name/lesson folders, with numeric suffixes for duplicate course names. Unavailable materials/files are skipped with warnings and do not cause a failing exit status. Authentication expiry and cancellation still stop the download. Quote every '*'."
-	cmd.Flags().String("output", ".", "Destination directory")
+	cmd.Flags().String("output", "", "Destination directory (default: OS Downloads folder)")
 	if hasMaterial {
 		cmd.Flags().Bool("all", false, "Compatibility alias for download '*' (also the default)")
 		cmd.Flags().String("file", "", "Compatibility alias for positional file ID")
@@ -138,6 +138,12 @@ func (a *App) downloadCommand(selector string, hasMaterial bool) *cobra.Command 
 		if err != nil {
 			return err
 		}
+		if !cmd.Flags().Changed("output") {
+			selection.output, err = defaultDownloadDir()
+			if err != nil {
+				return fmt.Errorf("cannot locate the Downloads folder; specify --output: %w", err)
+			}
+		}
 		rows := []map[string]string{}
 		skipped := false
 		materialMatches, fileMatches := 0, 0
@@ -148,14 +154,12 @@ func (a *App) downloadCommand(selector string, hasMaterial bool) *cobra.Command 
 			rows = append(rows, row)
 		}
 		skip := func(course string, row map[string]string, cause error) error {
+			row["error"] = SafeError(cause)
+			record(course, row)
 			if errors.Is(cause, lms.ErrAuth) || cmd.Context().Err() != nil {
-				row["error"] = SafeError(cause)
-				record(course, row)
 				return cause
 			}
 			skipped = true
-			row["warning"] = SafeError(cause)
-			record(course, row)
 			where := "course " + course
 			if row["id"] != "" {
 				where += ", material " + row["id"]
@@ -163,7 +167,7 @@ func (a *App) downloadCommand(selector string, hasMaterial bool) *cobra.Command 
 			if row["file_id"] != "" {
 				where += ", file " + row["file_id"]
 			}
-			fmt.Fprintf(a.err, "Warning: %s: %s (skipped)\n", safeText(where), row["warning"])
+			fmt.Fprintf(a.err, "Warning: %s: %s (skipped)\n", safeText(where), row["error"])
 			return nil
 		}
 		grouped := selector == "*" || selection.material == "" || selection.material == "*"

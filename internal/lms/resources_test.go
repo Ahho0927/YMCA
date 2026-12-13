@@ -29,7 +29,7 @@ func TestCourseDetailStructure(t *testing.T) {
 	if d.Course.Code != "801105Z" || d.Course.Year != "2026" || len(d.Lessons) != 2 {
 		t.Fatalf("metadata: %+v", d.Course)
 	}
-	if len(d.Lessons[0].Items) != 1 || len(d.Lessons[1].Items) != 2 {
+	if len(d.Lessons[0].Items) != 1 || len(d.Lessons[1].Items) != 3 {
 		t.Fatal("nested resource rows lost")
 	}
 	if !strings.Contains(d.Lessons[1].Description, "example.\nKeep") {

@@ -11,8 +11,7 @@ import (
 func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
-	cmd := app.New(os.Stdout, os.Stderr)
-	if err := cmd.ExecuteContext(ctx); err != nil {
+	if err := app.Execute(ctx, os.Args[1:], os.Stdout, os.Stderr); err != nil {
 		fmt.Fprintln(os.Stderr, "Error:", app.SafeError(err))
 		os.Exit(app.ExitCode(err))
 	}

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -29,17 +30,62 @@ type usageError struct{ error }
 type App struct {
 	store        state.Store
 	json         bool
+	jsonResult   json.RawMessage
 	captureDir   string
 	out, err     io.Writer
 	captureCount int
 }
 
-func New(out, errOut io.Writer) *cobra.Command {
+// Execute writes one JSON document for a command, including partial results
+// when a command returns an error after producing data.
+func Execute(ctx context.Context, args []string, out, errOut io.Writer) error {
 	dir, _ := state.DefaultDir()
 	a := &App{store: state.Store{Dir: dir}, out: out, err: errOut}
+	root := a.command()
+	root.SetArgs(append([]string{}, args...))
+	err := root.ExecuteContext(ctx)
+	if err != nil && requestedJSON(args) {
+		writeErr := a.writeJSON(struct {
+			Error   string          `json:"error"`
+			Results json.RawMessage `json:"results,omitempty"`
+		}{Error: SafeError(err), Results: a.jsonResult})
+		if writeErr != nil {
+			return errors.Join(err, writeErr)
+		}
+	} else if a.jsonResult != nil {
+		return a.writeJSON(a.jsonResult)
+	}
+	return err
+}
+
+// Cobra can reject a command before parsing its flags. Recover the requested
+// error format without treating an option value or literal argument as a flag.
+func requestedJSON(args []string) bool {
+	enabled := false
+	for i := 0; i < len(args); i++ {
+		name, value, hasValue := strings.Cut(args[i], "=")
+		switch name {
+		case "--":
+			return enabled
+		case "--json":
+			if !hasValue {
+				enabled = true
+			} else if parsed, err := strconv.ParseBool(value); err == nil {
+				enabled = parsed
+			}
+		case "--state-dir", "--capture-dir", "--file", "--output", "--year", "--lesson":
+			if !hasValue {
+				i++
+			}
+		}
+	}
+	return enabled
+}
+
+func (a *App) command() *cobra.Command {
 	root := &cobra.Command{Use: "ymca", Short: "YNU LMS Management CLI Assistant", Version: Version, SilenceErrors: true, SilenceUsage: true, Args: cobra.NoArgs}
-	root.SetOut(out)
-	root.SetErr(errOut)
+	root.SetOut(a.out)
+	root.SetErr(a.err)
 	root.SetFlagErrorFunc(func(_ *cobra.Command, e error) error { return usageError{e} })
 	a.globalFlags(root)
 	root.RunE = showGroupHelp
@@ -154,11 +200,10 @@ func (a *App) authCommands(root *cobra.Command) {
 		if e != nil {
 			return e
 		}
-		var d *lms.Dashboard
 		e = a.store.WithLock(cmd.Context(), func(s *state.State) error {
 			c := a.client(cmd.Context(), nil)
 			var err error
-			d, err = c.Login(username, password, func() (string, error) { return a.secret("YNU email 2FA code: ") })
+			_, err = c.Login(username, password, func() (string, error) { return a.secret("YNU email 2FA code: ") })
 			password = ""
 			if err != nil {
 				return err
@@ -175,7 +220,7 @@ func (a *App) authCommands(root *cobra.Command) {
 		if e != nil {
 			return e
 		}
-		return a.print(map[string]any{"authenticated": true, "account": d.Account})
+		return a.loginSuccess(username)
 	}}
 	auth.AddCommand(login)
 	auth.AddCommand(&cobra.Command{Use: "status", Short: "Verify the saved session with LMS", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
@@ -195,6 +240,16 @@ func (a *App) authCommands(root *cobra.Command) {
 		return a.print(map[string]any{"authenticated": false, "keepalive_enabled": false})
 	}})
 }
+
+func (a *App) loginSuccess(username string) error {
+	message := "Successfully logged in as " + safeText(username)
+	if out, ok := a.out.(interface{ Fd() uintptr }); ok && term.IsTerminal(int(out.Fd())) && os.Getenv("NO_COLOR") == "" && os.Getenv("TERM") != "dumb" {
+		message = "\x1b[32m" + message + "\x1b[0m"
+	}
+	_, err := fmt.Fprintln(a.out, message)
+	return err
+}
+
 func (a *App) secret(label string) (string, error) {
 	fmt.Fprint(a.err, label)
 	b, err := term.ReadPassword(int(os.Stdin.Fd()))
@@ -308,11 +363,19 @@ func safeText(s string) string {
 }
 func (a *App) print(v any) error {
 	if a.json {
-		enc := json.NewEncoder(a.out)
-		enc.SetIndent("", "  ")
-		return enc.Encode(v)
+		result, err := json.Marshal(v)
+		if err == nil {
+			a.jsonResult = result
+		}
+		return err
 	}
 	return a.human(v)
+}
+
+func (a *App) writeJSON(v any) error {
+	enc := json.NewEncoder(a.out)
+	enc.SetIndent("", "  ")
+	return enc.Encode(v)
 }
 func (a *App) line(format string, args ...any) {
 	width := 100
@@ -379,6 +442,15 @@ func (a *App) human(v any) error {
 		}
 	case *lms.MaterialDetail:
 		a.line("%s [%s]\n\n%s", d.Material.Title, d.Material.ID, d.Content)
+		if len(d.Links) > 0 {
+			a.line("\nLinks")
+			for _, link := range d.Links {
+				if link.Label != "" && link.Label != link.URL {
+					a.line("  %s", link.Label)
+				}
+				fmt.Fprintln(a.out, safeText(link.URL))
+			}
+		}
 		if len(d.Files) > 0 {
 			a.line("\nFiles")
 			a.human(d.Files)
@@ -393,7 +465,9 @@ func (a *App) human(v any) error {
 			if lesson.Description != "" {
 				a.line("%s", lesson.Description)
 			}
-			a.line("  Materials: %d · Reports: %d · Other: %d", countItems(lesson, "01"), countItems(lesson, "02"), len(lesson.Items)-countItems(lesson, "01")-countItems(lesson, "02"))
+			materials, reports := countItems(lesson, "01"), countItems(lesson, "02")
+			questionnaires, tests := countItems(lesson, lms.QuestionnaireCode), countItems(lesson, lms.TestCode)
+			a.line("  Materials: %d · Reports: %d · Questionnaires: %d · Tests: %d · Other: %d", materials, reports, questionnaires, tests, len(lesson.Items)-materials-reports-questionnaires-tests)
 		}
 	case *lms.Syllabus:
 		a.line("%s · %s · %s\n%s", d.Title, d.Code, d.Year, d.URL)
@@ -406,6 +480,25 @@ func (a *App) human(v any) error {
 	case []lms.Material:
 		for _, m := range d {
 			a.line("%s  %s\n  %s · %s", m.ID, m.Title, m.Section, m.Status)
+		}
+	case []lms.Activity:
+		for _, item := range d {
+			a.human(item)
+		}
+	case lms.Activity:
+		return a.human(&d)
+	case *lms.Activity:
+		a.line("%s [%s]\n  %s · %s · Status: %s", d.Title, d.ID, d.CourseID, d.Section, d.Status)
+		for _, field := range []struct{ label, value string }{{"Availability", d.Availability}, {"Period", d.Period}, {"Time limit", d.TimeLimit}, {"Attempts", d.Attempts}} {
+			if field.value != "" {
+				a.line("  %s: %s", field.label, field.value)
+			}
+		}
+		if d.Deadline != nil {
+			a.line("  Due: %s", d.Deadline.Format("2006-01-02 15:04 MST"))
+		}
+		if d.Content != "" {
+			a.line("\n%s", d.Content)
 		}
 	case *lms.Assignment:
 		deadline := "unknown"

@@ -198,11 +198,14 @@ func TestWildcardBatchFailureAndAuthStop(t *testing.T) {
 			if ExitCode(err) != wantCode {
 				t.Fatal(err)
 			}
-			var courses []lms.CourseDetail
-			if e := json.Unmarshal([]byte(out), &courses); e != nil || len(courses) != wantItems {
+			var response struct {
+				Error   string
+				Results []lms.CourseDetail
+			}
+			if e := json.Unmarshal([]byte(out), &response); e != nil || !strings.Contains(response.Error, "KOG-b") || len(response.Results) != wantItems {
 				t.Fatal(out, e)
 			}
-			for _, course := range courses {
+			for _, course := range response.Results {
 				if course.ID == "" {
 					t.Fatal("failed query inserted an empty item", out)
 				}
@@ -237,9 +240,6 @@ func TestWildcardDownloadPartialFailure(t *testing.T) {
 	failures := 0
 	for _, r := range rows {
 		if r["error"] != "" {
-			t.Fatal("recoverable failure is still an error", r)
-		}
-		if r["warning"] != "" {
 			failures++
 			if r["course_id"] != "KOG-b" {
 				t.Fatal(r)
@@ -331,11 +331,14 @@ func TestWildcardDownloadStopsAfterExpiry(t *testing.T) {
 	if ExitCode(err) != 3 || strings.Join(ids, ",") != "KOG-a,KOG-b" {
 		t.Fatal(err, ids)
 	}
-	var rows []map[string]string
-	if e := json.Unmarshal([]byte(out), &rows); e != nil || len(rows) != 3 || rows[2]["error"] == "" {
+	var response struct {
+		Error   string
+		Results []map[string]string
+	}
+	if e := json.Unmarshal([]byte(out), &response); e != nil || response.Error == "" || len(response.Results) != 3 || response.Results[2]["error"] == "" {
 		t.Fatal(out, e)
 	}
-	for _, row := range rows[:2] {
+	for _, row := range response.Results[:2] {
 		if _, e := os.Stat(row["path"]); e != nil {
 			t.Fatal(e)
 		}
@@ -401,8 +404,11 @@ func TestWildcardReportDetailFailureKeepsOtherReports(t *testing.T) {
 	if ExitCode(err) != 1 || !strings.Contains(err.Error(), "RPT-bad") {
 		t.Fatal(err)
 	}
-	var reports []lms.Assignment
-	if e := json.Unmarshal([]byte(out), &reports); e != nil || len(reports) != 2 || strings.Join(visited, ",") != "RPT-example,RPT-bad,RPT-after" {
+	var response struct {
+		Error   string
+		Results []lms.Assignment
+	}
+	if e := json.Unmarshal([]byte(out), &response); e != nil || !strings.Contains(response.Error, "RPT-bad") || len(response.Results) != 2 || strings.Join(visited, ",") != "RPT-example,RPT-bad,RPT-after" {
 		t.Fatal(out, e, visited)
 	}
 }
