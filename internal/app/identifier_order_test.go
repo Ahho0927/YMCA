@@ -2,6 +2,8 @@ package app
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,6 +11,28 @@ import (
 
 	"ymca/internal/lms"
 )
+
+func TestMaterialShowDisplaysVideoLink(t *testing.T) {
+	dir, _ := appLMS(t)
+	video := "https://youtu.be/example?label=" + strings.Repeat("abc", 45) + "&t=15"
+	original := http.DefaultTransport
+	http.DefaultTransport = appTransport(func(r *http.Request) (*http.Response, error) {
+		if strings.Contains(r.URL.Path, "linkKyozaiTitle") {
+			return fixtureResponse(r, `<a class="logoutButton">Logout</a><div class="contentsColumn"><form id="srcl_form"><table class="courseTable3"><tr><td><a href="javascript:void(0)" onclick="openWindow('/lms/srcsSrcl/downloadUrl;SID=fixture?fileurl=`+url.QueryEscape(video)+`&amp;syosaiId=SRS-example', '', '', '', '', '')">動画</a></td></tr></table></form></div>`, "text/html"), nil
+		}
+		return original.RoundTrip(r)
+	})
+	args := []string{"--state-dir", dir, "courses", "KOG-a", "materials", "SRY-example", "show"}
+	out, _, err := executeApp(args...)
+	if err != nil || !strings.Contains(out, "Links\n  動画\n"+video+"\n") || strings.Contains(out, "SID=") {
+		t.Fatal(out, err)
+	}
+	out, _, err = executeApp(append(args, "--json")...)
+	var detail lms.MaterialDetail
+	if err != nil || json.Unmarshal([]byte(out), &detail) != nil || len(detail.Links) != 1 || detail.Links[0].URL != video || len(detail.Files) != 0 || strings.Contains(out, "SID=") {
+		t.Fatal(out, err)
+	}
+}
 
 func TestIDBeforeActionReadsResources(t *testing.T) {
 	dir, _ := appLMS(t)

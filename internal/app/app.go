@@ -388,6 +388,15 @@ func (a *App) human(v any) error {
 		}
 	case *lms.MaterialDetail:
 		a.line("%s [%s]\n\n%s", d.Material.Title, d.Material.ID, d.Content)
+		if len(d.Links) > 0 {
+			a.line("\nLinks")
+			for _, link := range d.Links {
+				if link.Label != "" && link.Label != link.URL {
+					a.line("  %s", link.Label)
+				}
+				fmt.Fprintln(a.out, safeText(link.URL))
+			}
+		}
 		if len(d.Files) > 0 {
 			a.line("\nFiles")
 			a.human(d.Files)
