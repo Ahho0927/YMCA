@@ -222,6 +222,10 @@ func (c *Client) readHTML(method, raw string, form url.Values, fragment bool) (P
 	if err != nil {
 		return Page{}, err
 	}
+	return c.readHTMLResponse(resp, body, fragment, true)
+}
+
+func (c *Client) readHTMLResponse(resp *http.Response, body string, fragment, capture bool) (Page, error) {
 	if resp.StatusCode == 401 || resp.StatusCode == 403 {
 		return Page{}, ErrAuth
 	}
@@ -234,8 +238,8 @@ func (c *Client) readHTML(method, raw string, form url.Values, fragment bool) (P
 	}
 	// Preserve an explicitly requested private capture even if the parser has
 	// never seen this authenticated subpage. Login/IdP responses were excluded above.
-	if c.Capture != nil {
-		if err = c.Capture(u.Path, []byte(body)); err != nil {
+	if capture && c.Capture != nil {
+		if err := c.Capture(u.Path, []byte(body)); err != nil {
 			return Page{}, err
 		}
 	}
@@ -268,15 +272,22 @@ func authenticatedHTML(s string) bool {
 func mustURL(s string) *url.URL { u, _ := url.Parse(s); return u }
 func (c *Client) do(method, raw string, headers map[string]string, form url.Values, jsonBody any) (*http.Response, string, error) {
 	var body io.Reader
+	contentType := ""
 	if jsonBody != nil {
 		b, err := json.Marshal(jsonBody)
 		if err != nil {
 			return nil, "", err
 		}
 		body = bytes.NewReader(b)
+		contentType = "application/json"
 	} else if form != nil {
 		body = strings.NewReader(form.Encode())
+		contentType = "application/x-www-form-urlencoded"
 	}
+	return c.doRequest(c.httpClient, method, raw, headers, body, contentType)
+}
+
+func (c *Client) doRequest(hc *http.Client, method, raw string, headers map[string]string, body io.Reader, contentType string) (*http.Response, string, error) {
 	req, err := http.NewRequestWithContext(c.ctx, method, c.resolve(raw), body)
 	if err != nil {
 		return nil, "", errors.New("invalid LMS request")
@@ -286,16 +297,13 @@ func (c *Client) do(method, raw string, headers map[string]string, form url.Valu
 	}
 	req.Header.Set("User-Agent", "YMCA/0.1 (YNU LMS CLI)")
 	req.Header.Set("Accept-Language", c.acceptLanguage)
-	if jsonBody != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	if form != nil {
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
 	}
 	for k, v := range headers {
 		req.Header.Set(k, c.resolve(v))
 	}
-	resp, err := c.httpClient.Do(req)
+	resp, err := hc.Do(req)
 	if err != nil {
 		return nil, "", requestFailure(req, err)
 	}

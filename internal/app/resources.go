@@ -118,6 +118,7 @@ func (a *App) courseTree(selector string) *cobra.Command {
 	}})
 	scope := &cobra.Command{Use: selector, Short: "Course information, materials, reports and syllabus", Args: cobra.NoArgs, RunE: showGroupHelp}
 	courses.AddCommand(scope)
+	scope.AddCommand(a.attendanceCommand(selector))
 	run := func(fn courseQueryFunc) func(*cobra.Command, []string) error {
 		return func(cmd *cobra.Command, args []string) error { return a.courseQuery(cmd, args, selector, fn, a.print) }
 	}
