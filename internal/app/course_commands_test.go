@@ -31,9 +31,7 @@ func appFixture(t *testing.T, name string) string {
 
 func executeApp(args ...string) (string, string, error) {
 	var out, stderr bytes.Buffer
-	cmd := New(&out, &stderr)
-	cmd.SetArgs(args)
-	err := cmd.ExecuteContext(context.Background())
+	err := Execute(context.Background(), args, &out, &stderr)
 	return out.String(), stderr.String(), err
 }
 
@@ -219,7 +217,7 @@ func TestBulkDownloadKeepsSuccessfulFiles(t *testing.T) {
 	if !strings.Contains(results[0]["path"], filepath.Join("日本語", "第１回")) {
 		t.Fatal(results)
 	}
-	if _, e := os.Stat(results[0]["path"]); e != nil || results[1]["warning"] == "" || results[1]["error"] != "" {
+	if _, e := os.Stat(results[0]["path"]); e != nil || results[1]["error"] == "" {
 		t.Fatal("partial failure lost successful file", results, e)
 	}
 }

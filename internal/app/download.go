@@ -154,14 +154,12 @@ func (a *App) downloadCommand(selector string, hasMaterial bool) *cobra.Command 
 			rows = append(rows, row)
 		}
 		skip := func(course string, row map[string]string, cause error) error {
+			row["error"] = SafeError(cause)
+			record(course, row)
 			if errors.Is(cause, lms.ErrAuth) || cmd.Context().Err() != nil {
-				row["error"] = SafeError(cause)
-				record(course, row)
 				return cause
 			}
 			skipped = true
-			row["warning"] = SafeError(cause)
-			record(course, row)
 			where := "course " + course
 			if row["id"] != "" {
 				where += ", material " + row["id"]
@@ -169,7 +167,7 @@ func (a *App) downloadCommand(selector string, hasMaterial bool) *cobra.Command 
 			if row["file_id"] != "" {
 				where += ", file " + row["file_id"]
 			}
-			fmt.Fprintf(a.err, "Warning: %s: %s (skipped)\n", safeText(where), row["warning"])
+			fmt.Fprintf(a.err, "Warning: %s: %s (skipped)\n", safeText(where), row["error"])
 			return nil
 		}
 		grouped := selector == "*" || selection.material == "" || selection.material == "*"

@@ -219,7 +219,7 @@ func TestLessonSelectionSafety(t *testing.T) {
 				want = "ambiguous"
 			}
 			out, _, err := executeApp("--state-dir", dir, "courses", "KOG-a", "materials", "download", "--all", "--lesson", name, "--output", t.TempDir(), "--json")
-			if ExitCode(err) != 1 || !strings.Contains(err.Error(), want) || out != "" || len(*seen) != 0 {
+			if ExitCode(err) != 1 || !strings.Contains(err.Error(), want) || !strings.Contains(out, `"error":`) || len(*seen) != 0 {
 				t.Fatal(out, err, *seen)
 			}
 		})

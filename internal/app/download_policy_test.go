@@ -100,9 +100,6 @@ func TestDownloadWarningsSkipMaterialsAndFiles(t *testing.T) {
 	warnings, saved := 0, 0
 	for _, row := range rows {
 		if row["error"] != "" {
-			t.Fatal("skip remained an error", row)
-		}
-		if row["warning"] != "" {
 			warnings++
 			if !strings.Contains(stderr, row["id"]) {
 				t.Fatal("warning omitted material ID", stderr)
@@ -136,7 +133,7 @@ func TestSingleUnavailableFileIsWarning(t *testing.T) {
 		t.Fatal(err, stderr)
 	}
 	var rows []map[string]string
-	if err := json.Unmarshal([]byte(out), &rows); err != nil || len(rows) != 1 || rows[0]["warning"] == "" || rows[0]["path"] != "" {
+	if err := json.Unmarshal([]byte(out), &rows); err != nil || len(rows) != 1 || rows[0]["error"] == "" || rows[0]["path"] != "" {
 		t.Fatal(out, err)
 	}
 }
@@ -156,8 +153,11 @@ func TestDownloadFileExpiryStillStops(t *testing.T) {
 	if ExitCode(err) != 3 || requests != 1 || strings.Contains(stderr, "Warning:") {
 		t.Fatal(err, stderr, requests)
 	}
-	var rows []map[string]string
-	if err := json.Unmarshal([]byte(out), &rows); err != nil || len(rows) != 1 || rows[0]["error"] == "" || rows[0]["warning"] != "" {
+	var response struct {
+		Error   string
+		Results []map[string]string
+	}
+	if err := json.Unmarshal([]byte(out), &response); err != nil || response.Error == "" || len(response.Results) != 1 || response.Results[0]["error"] == "" {
 		t.Fatal(out, err)
 	}
 }

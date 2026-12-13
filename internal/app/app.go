@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -29,17 +30,62 @@ type usageError struct{ error }
 type App struct {
 	store        state.Store
 	json         bool
+	jsonResult   json.RawMessage
 	captureDir   string
 	out, err     io.Writer
 	captureCount int
 }
 
-func New(out, errOut io.Writer) *cobra.Command {
+// Execute writes one JSON document for a command, including partial results
+// when a command returns an error after producing data.
+func Execute(ctx context.Context, args []string, out, errOut io.Writer) error {
 	dir, _ := state.DefaultDir()
 	a := &App{store: state.Store{Dir: dir}, out: out, err: errOut}
+	root := a.command()
+	root.SetArgs(append([]string{}, args...))
+	err := root.ExecuteContext(ctx)
+	if err != nil && requestedJSON(args) {
+		writeErr := a.writeJSON(struct {
+			Error   string          `json:"error"`
+			Results json.RawMessage `json:"results,omitempty"`
+		}{Error: SafeError(err), Results: a.jsonResult})
+		if writeErr != nil {
+			return errors.Join(err, writeErr)
+		}
+	} else if a.jsonResult != nil {
+		return a.writeJSON(a.jsonResult)
+	}
+	return err
+}
+
+// Cobra can reject a command before parsing its flags. Recover the requested
+// error format without treating an option value or literal argument as a flag.
+func requestedJSON(args []string) bool {
+	enabled := false
+	for i := 0; i < len(args); i++ {
+		name, value, hasValue := strings.Cut(args[i], "=")
+		switch name {
+		case "--":
+			return enabled
+		case "--json":
+			if !hasValue {
+				enabled = true
+			} else if parsed, err := strconv.ParseBool(value); err == nil {
+				enabled = parsed
+			}
+		case "--state-dir", "--capture-dir", "--file", "--output", "--year", "--lesson":
+			if !hasValue {
+				i++
+			}
+		}
+	}
+	return enabled
+}
+
+func (a *App) command() *cobra.Command {
 	root := &cobra.Command{Use: "ymca", Short: "YNU LMS Management CLI Assistant", Version: Version, SilenceErrors: true, SilenceUsage: true, Args: cobra.NoArgs}
-	root.SetOut(out)
-	root.SetErr(errOut)
+	root.SetOut(a.out)
+	root.SetErr(a.err)
 	root.SetFlagErrorFunc(func(_ *cobra.Command, e error) error { return usageError{e} })
 	a.globalFlags(root)
 	root.RunE = showGroupHelp
@@ -317,11 +363,19 @@ func safeText(s string) string {
 }
 func (a *App) print(v any) error {
 	if a.json {
-		enc := json.NewEncoder(a.out)
-		enc.SetIndent("", "  ")
-		return enc.Encode(v)
+		result, err := json.Marshal(v)
+		if err == nil {
+			a.jsonResult = result
+		}
+		return err
 	}
 	return a.human(v)
+}
+
+func (a *App) writeJSON(v any) error {
+	enc := json.NewEncoder(a.out)
+	enc.SetIndent("", "  ")
+	return enc.Encode(v)
 }
 func (a *App) line(format string, args ...any) {
 	width := 100
